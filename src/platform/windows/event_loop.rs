@@ -223,6 +223,11 @@ unsafe extern "system" fn keyboard_hook_proc(
 
 /// Process a translated key event through EventHandler and ActionDispatcher.
 /// Returns true if the original event should be suppressed.
+///
+/// Always suppresses the original event — equivalent to Linux's evdev grab().
+/// EventHandler handles all output including passthrough keys via SendInput.
+/// This prevents IME and other input processors from seeing the original event
+/// before xremap has made a decision (critical for multi-purpose keys).
 fn process_key_event(state: &mut HookState, hook_event: &KeyboardHookEvent) -> bool {
     let key_value = match hook_event.value {
         0 => KeyValue::Release,
@@ -236,27 +241,12 @@ fn process_key_event(state: &mut HookState, hook_event: &KeyboardHookEvent) -> b
 
     match state.handler.on_events(&vec![event], &state.config) {
         Ok(actions) => {
-            if actions.is_empty() {
-                return false;
-            }
-
-            // Check if the output is identical to the input (passthrough).
-            // If so, don't suppress — let the original event through.
-            let is_passthrough = actions.len() == 1
-                && matches!(&actions[0], Action::KeyEvent(ke)
-                    if ke.code() == hook_event.code && ke.value() == hook_event.value);
-
-            if is_passthrough {
-                return false;
-            }
-
-            // Dispatch remapped actions
             for action in actions {
                 if let Err(e) = state.dispatcher.on_action(action, |_cmd| Ok(false)) {
                     error!("Error dispatching action: {e:?}");
                 }
             }
-
+            // Always suppress: xremap owns all key output, like Linux grab()
             true
         }
         Err(e) => {
