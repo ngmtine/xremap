@@ -3,7 +3,7 @@ use crate::platform::windows::key_mapping;
 use std::io;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-    KEYEVENTF_SCANCODE,
+    KEYEVENTF_SCANCODE, VIRTUAL_KEY,
 };
 
 pub struct SendInputSink;
@@ -16,7 +16,6 @@ impl SendInputSink {
 
 impl OutputSink for SendInputSink {
     fn emit_key(&mut self, code: u16, value: i32) -> io::Result<()> {
-        let vk = key_mapping::evdev_to_vk(code);
         let scan = key_mapping::evdev_to_scan(code);
         let mut flags = KEYEVENTF_SCANCODE;
         if key_mapping::is_extended_key(code) {
@@ -26,11 +25,12 @@ impl OutputSink for SendInputSink {
             flags |= KEYEVENTF_KEYUP;
         }
 
+        // Use scan code mode (wVk = 0) for layout-independent key emission.
         let input = INPUT {
             r#type: INPUT_KEYBOARD,
             Anonymous: INPUT_0 {
                 ki: KEYBDINPUT {
-                    wVk: vk,
+                    wVk: VIRTUAL_KEY(0),
                     wScan: scan,
                     dwFlags: flags,
                     time: 0,

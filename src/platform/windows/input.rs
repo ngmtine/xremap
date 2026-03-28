@@ -3,9 +3,9 @@ use log::debug;
 
 /// Represents the state from a low-level keyboard hook callback.
 pub struct KeyboardHookEvent {
-    /// evdev-compatible key code (converted from Windows VK code)
+    /// evdev-compatible key code (converted from Windows scan code)
     pub code: u16,
-    /// 1 = press, 0 = release
+    /// 1 = press, 0 = release, 2 = repeat
     pub value: i32,
 }
 
@@ -23,11 +23,15 @@ impl KeyboardHookInput {
     }
 
     /// Convert a Windows hook callback into an evdev-compatible event.
-    /// Returns None if the key should not be processed (e.g., injected by us).
+    /// Returns None if the key could not be mapped.
+    ///
+    /// `vk_code`: KBDLLHOOKSTRUCT.vkCode
+    /// `scan_code`: KBDLLHOOKSTRUCT.scanCode
+    /// `flags`: KBDLLHOOKSTRUCT.flags (bit 0 = extended, bit 7 = key up)
     pub fn translate_hook_event(&mut self, vk_code: u16, scan_code: u16, flags: u32) -> Option<KeyboardHookEvent> {
-        let evdev_code = key_mapping::vk_to_evdev(vk_code, scan_code);
+        let evdev_code = key_mapping::scan_to_evdev(scan_code, vk_code, flags);
         if evdev_code == 0 {
-            debug!("Unmapped VK code: 0x{:04X}, scan: 0x{:04X}", vk_code, scan_code);
+            debug!("Unmapped key: VK=0x{:04X} scan=0x{:04X} flags=0x{:08X}", vk_code, scan_code, flags);
             return None;
         }
 
