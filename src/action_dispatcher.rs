@@ -1,31 +1,27 @@
-use crate::throttle_emit::ThrottleEmit;
-use evdev::{uinput::VirtualDevice, EventType, InputEvent};
 use crate::key::Key;
-use fork::{fork, setsid, Fork};
+use crate::platform::{OutputSink, ProcessSpawner};
+use crate::throttle_emit::ThrottleEmit;
 use log::debug;
-use log::error;
-use nix::sys::signal;
-use nix::sys::signal::{sigaction, SaFlags, SigAction, SigHandler, SigSet};
-use std::process::{exit, Command, Stdio};
 use std::thread;
 
 use crate::event::RelativeEvent;
 use crate::{action::Action, event::KeyEvent};
 
 pub struct ActionDispatcher {
-    // Device to emit events
-    device: VirtualDevice,
-    // Whether we've called a sigaction for spawing commands or not
-    sigaction_set: bool,
-    // Throttle emitting events
+    output: Box<dyn OutputSink>,
+    process_spawner: Box<dyn ProcessSpawner>,
     throttle_emit: Option<ThrottleEmit>,
 }
 
 impl ActionDispatcher {
-    pub fn new(device: VirtualDevice, throttle_emit: Option<ThrottleEmit>) -> ActionDispatcher {
+    pub fn new(
+        output: Box<dyn OutputSink>,
+        process_spawner: Box<dyn ProcessSpawner>,
+        throttle_emit: Option<ThrottleEmit>,
+    ) -> ActionDispatcher {
         ActionDispatcher {
-            device,
-            sigaction_set: false,
+            output,
+            process_spawner,
             throttle_emit,
         }
     }
@@ -54,11 +50,11 @@ impl ActionDispatcher {
                 // ³Mouse movement along the Y (vertical) axis.
             }
 
-            Action::InputEvent(event) => self.send_event(event)?,
+            Action::RawEvent { r#type, code, value } => self.send_raw_event(r#type, code, value)?,
             Action::Command(command) => match run(&command) {
                 Ok(false) => {
-                    // could not run command, proceed to fork
-                    self.run_command(command);
+                    // could not run command, proceed to spawn
+                    self.process_spawner.spawn_detached(&command);
                 }
                 Ok(true) => {}
                 Err(e) => {
@@ -71,86 +67,33 @@ impl ActionDispatcher {
     }
 
     fn on_key_event(&mut self, event: KeyEvent) -> std::io::Result<()> {
-        let event = InputEvent::new_now(EventType::KEY.0, event.code(), event.value());
-        self.send_event(event)
+        // Throttle
+        if let Some(throttle_emit) = &mut self.throttle_emit {
+            throttle_emit.sleep_if_needed(Key(event.code()), event.value());
+        }
+
+        debug!("{}: {:?}", event.value(), Key::new(event.code()));
+        self.output.emit_key(event.code(), event.value())
     }
 
     fn on_relative_event(&mut self, event: RelativeEvent) -> std::io::Result<()> {
-        let event = InputEvent::new_now(EventType::RELATIVE.0, event.code, event.value);
-        self.send_event(event)
+        self.output.emit_relative(event.code, event.value)
     }
 
-    // a function that takes mouse movement events to send in a single batch, unseparated by synchronization events.
     fn send_mousemovement_event_batch(&mut self, eventbatch: Vec<RelativeEvent>) -> std::io::Result<()> {
-        let mut mousemovementbatch: Vec<InputEvent> = Vec::new();
-        for mouse_movement in eventbatch {
-            mousemovementbatch.push(InputEvent::new_now(
-                EventType::RELATIVE.0,
-                mouse_movement.code,
-                mouse_movement.value,
-            ));
-        }
-        self.device.emit(&mousemovementbatch)
+        let events: Vec<(u16, i32)> = eventbatch.iter().map(|e| (e.code, e.value)).collect();
+        self.output.emit_relative_batch(&events)
     }
 
-    fn send_event(&mut self, event: InputEvent) -> std::io::Result<()> {
-        if event.event_type() == EventType::KEY {
-            // Throttle
+    fn send_raw_event(&mut self, r#type: u16, code: u16, value: i32) -> std::io::Result<()> {
+        // Throttle for key events
+        if r#type == 1 {
+            // EV_KEY = 1
             if let Some(throttle_emit) = &mut self.throttle_emit {
-                throttle_emit.sleep_if_needed(Key(event.code()), event.value());
-            };
-
-            debug!("{}: {:?}", event.value(), Key::new(event.code()))
-        }
-
-        self.device.emit(&[event])
-    }
-
-    fn run_command(&mut self, command: Vec<String>) {
-        if !self.sigaction_set {
-            // Avoid defunct processes
-            let sig_action = SigAction::new(SigHandler::SigDfl, SaFlags::SA_NOCLDWAIT, SigSet::empty());
-            unsafe {
-                sigaction(signal::SIGCHLD, &sig_action).expect("Failed to register SIGCHLD handler");
+                throttle_emit.sleep_if_needed(Key(code), value);
             }
-            self.sigaction_set = true;
+            debug!("{}: {:?}", value, Key::new(code));
         }
-
-        debug!("Running command: {command:?}");
-        match fork() {
-            Ok(Fork::Child) => {
-                // Child process should fork again, and the parent should exit 0, while the child
-                // should spawn the user command then exit as well.
-                match fork() {
-                    Ok(Fork::Child) => {
-                        setsid().expect("Failed to setsid.");
-                        match Command::new(&command[0])
-                            .args(&command[1..])
-                            .stdin(Stdio::null())
-                            .stdout(Stdio::null())
-                            .stderr(Stdio::null())
-                            .spawn()
-                        {
-                            Ok(child) => {
-                                debug!("Process started: {:?}, pid {}", command, child.id());
-                                exit(0);
-                            }
-                            Err(e) => {
-                                error!("Error running command: {e:?}");
-                                exit(1);
-                            }
-                        }
-                    }
-                    Ok(Fork::Parent(_)) => exit(0),
-                    Err(e) => {
-                        error!("Error spawning process: {e:?}");
-                        exit(1);
-                    }
-                }
-            }
-            // Parent should simply continue.
-            Ok(Fork::Parent(_)) => (),
-            Err(e) => error!("Error spawning process: {e:?}"),
-        }
+        self.output.emit_raw(r#type, code, value)
     }
 }

@@ -1,17 +1,24 @@
 use crate::device::InputDeviceInfo;
-use evdev::{EventType, InputEvent};
 use crate::key::Key;
 use std::rc::Rc;
+
+/// Raw event representation for platform-independent passthrough.
+#[derive(Debug, Clone, Copy)]
+pub struct RawEvent {
+    pub r#type: u16,
+    pub code: u16,
+    pub value: i32,
+}
 
 // Input to EventHandler. This should only contain things that are easily testable.
 #[derive(Debug, Clone)]
 pub enum Event {
-    // InputEvent (EventType::KEY) sent from evdev
+    // InputEvent (EventType::KEY) sent from input device
     KeyEvent(Rc<InputDeviceInfo>, KeyEvent),
-    // InputEvent (EventType::Relative) sent from evdev
+    // InputEvent (EventType::Relative) sent from input device
     RelativeEvent(Rc<InputDeviceInfo>, RelativeEvent),
-    // Any other InputEvent type sent from evdev
-    OtherEvents(InputEvent),
+    // Any other InputEvent type sent from input device
+    OtherEvents(RawEvent),
     // Timer for nested override reached its timeout
     OverrideTimeout,
     // Ticks for operators
@@ -37,6 +44,24 @@ impl Event {
     }
 }
 
+// Platform-specific conversion: evdev InputEvent → Event
+#[cfg(target_os = "linux")]
+impl Event {
+    pub fn from_evdev(device: Rc<InputDeviceInfo>, event: evdev::InputEvent) -> Event {
+        match event.event_type() {
+            evdev::EventType::KEY => Event::KeyEvent(device, KeyEvent::new_with(event.code(), event.value())),
+            evdev::EventType::RELATIVE => {
+                Event::RelativeEvent(device, RelativeEvent::new_with(event.code(), event.value()))
+            }
+            _ => Event::OtherEvents(RawEvent {
+                r#type: event.event_type().0,
+                code: event.code(),
+                value: event.value(),
+            }),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct KeyEvent {
     pub key: Key,
@@ -54,17 +79,6 @@ pub enum KeyValue {
     Press,
     Release,
     Repeat,
-}
-impl Event {
-    // Convert evdev's raw InputEvent to xremap's internal Event
-    pub fn new(device: Rc<InputDeviceInfo>, event: InputEvent) -> Event {
-        let event = match event.event_type() {
-            EventType::KEY => Event::KeyEvent(device, KeyEvent::new_with(event.code(), event.value())),
-            EventType::RELATIVE => Event::RelativeEvent(device, RelativeEvent::new_with(event.code(), event.value())),
-            _ => Event::OtherEvents(event),
-        };
-        event
-    }
 }
 
 impl KeyEvent {

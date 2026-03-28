@@ -98,7 +98,11 @@ impl EventHandler {
                     self.on_relative_event(relative_event, &mut mouse_movement_collection, config, device)?
                 }
 
-                Event::OtherEvents(event) => self.send_action(Action::InputEvent(*event)),
+                Event::OtherEvents(raw) => self.send_action(Action::RawEvent {
+                    r#type: raw.r#type,
+                    code: raw.code,
+                    value: raw.value,
+                }),
                 Event::OverrideTimeout => self.timeout_override()?,
                 Event::Tick => {
                     // Can be ignored. It's for operators.

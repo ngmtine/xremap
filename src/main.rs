@@ -41,6 +41,7 @@ mod operator_double_tap;
 mod operator_handler;
 mod operator_sim;
 mod operators;
+mod platform;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -258,7 +259,11 @@ fn main() -> anyhow::Result<()> {
 
     let mut operator_handler = get_operator_handler(&config, timeout_manager.clone());
 
-    let mut dispatcher = ActionDispatcher::new(output_device, throttle_emit);
+    let mut dispatcher = ActionDispatcher::new(
+        Box::new(platform::linux::EvdevOutputSink::new(output_device)),
+        Box::new(platform::linux::ForkProcessSpawner::new()),
+        throttle_emit,
+    );
 
     // Main loop
     loop {
@@ -379,7 +384,7 @@ fn handle_input_events(
     }?;
 
     let info = Rc::new(input_device.to_info());
-    let input_events = events.iter().map(|e| Event::new(info.clone(), *e)).collect();
+    let input_events = events.iter().map(|e| Event::from_evdev(info.clone(), *e)).collect();
     handle_events(handler, dispatcher, config, input_events, operator_handler)?;
     Ok(device_exists)
 }
