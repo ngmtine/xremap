@@ -12,8 +12,7 @@ use crate::{config, Config};
 use crate::key::Key;
 use lazy_static::lazy_static;
 use log::{debug, warn};
-use nix::sys::time::TimeSpec;
-use nix::sys::timerfd::{Expiration, TimerFd, TimerSetTimeFlags};
+use crate::timer::PlatformTimer;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
@@ -47,7 +46,7 @@ pub struct EventHandler {
     // Key triggered on a timeout of nested remaps
     override_timeout_key: Option<Vec<Key>>,
     // Trigger a timeout of nested remaps through select(2)
-    override_timer: TimerFd,
+    override_timer: Box<dyn PlatformTimer>,
     // { set_mode: String }
     mode: String,
     // { set_mark: true }
@@ -66,7 +65,7 @@ struct TaggedAction {
 }
 
 impl EventHandler {
-    pub fn new(timer: TimerFd, mode: &str, keypress_delay: Duration, application_client: WMClient) -> EventHandler {
+    pub fn new(timer: Box<dyn PlatformTimer>, mode: &str, keypress_delay: Duration, application_client: WMClient) -> EventHandler {
         EventHandler {
             modifiers: vec![],
             extra_modifiers: HashSet::new(),
@@ -596,10 +595,9 @@ impl EventHandler {
                 // so the behaviour is consistent with how current normal keymap override works
                 if set_timeout {
                     if let Some(timeout) = timeout {
-                        let expiration = Expiration::OneShot(TimeSpec::from_duration(*timeout));
                         // TODO: Consider handling the timer in ActionDispatcher
                         self.override_timer.unset()?;
-                        self.override_timer.set(expiration, TimerSetTimeFlags::empty())?;
+                        self.override_timer.set_oneshot(*timeout)?;
                         self.override_timeout_key = timeout_key.clone().or_else(|| Some(vec![*key]))
                     }
                 }

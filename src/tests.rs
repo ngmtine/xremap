@@ -2,7 +2,7 @@ use evdev::EventType;
 use evdev::InputEvent;
 use crate::key::Key;
 use indoc::indoc;
-use nix::sys::timerfd::{ClockId, TimerFd, TimerFlags};
+use crate::timer::LinuxTimer;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
@@ -973,11 +973,11 @@ impl EventHandlerForTest {
     }
 
     pub fn new_with_current_application(config_yaml: &str, current_application: Option<String>) -> Self {
-        let timer = TimerFd::new(ClockId::CLOCK_MONOTONIC, TimerFlags::empty()).unwrap();
+        let timer = LinuxTimer::new().unwrap();
         let mut config: Config = serde_yaml::from_str(config_yaml).unwrap();
         config.keymap_table = build_keymap_table(&config.keymap);
         let event_handler = EventHandler::new(
-            timer,
+            Box::new(timer),
             &config.default_mode,
             Duration::from_micros(0),
             WMClient::new("static", Box::new(StaticClient { current_application }), false),

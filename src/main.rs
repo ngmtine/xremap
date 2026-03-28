@@ -20,7 +20,7 @@ use nix::libc::ENODEV;
 use nix::sys::inotify::{AddWatchFlags, Inotify, InotifyEvent};
 use nix::sys::select::select;
 use nix::sys::select::FdSet;
-use nix::sys::timerfd::{ClockId, TimerFd, TimerFlags};
+use crate::timer::LinuxTimer;
 use std::collections::HashMap;
 use std::io::stdout;
 use std::os::unix::io::{AsRawFd, RawFd};
@@ -75,6 +75,7 @@ mod tests_throttle_emit;
 mod tests_virtual_modifier;
 mod throttle_emit;
 mod timeout_manager;
+mod timer;
 mod util;
 
 #[derive(Parser, Debug)]
@@ -226,7 +227,7 @@ fn main() -> anyhow::Result<()> {
     let timeout_manager_fd = timeout_manager.get_timer_fd();
 
     // Event listeners
-    let timer = TimerFd::new(ClockId::CLOCK_MONOTONIC, TimerFlags::empty())?;
+    let timer = LinuxTimer::new()?;
     let timer_fd = timer.as_raw_fd();
     let delay = Duration::from_millis(config.keypress_delay_ms);
     let mut input_devices = match get_input_devices(&device_filter, &ignore_filter, mouse, watch_devices) {
@@ -236,7 +237,7 @@ fn main() -> anyhow::Result<()> {
     let device_watcher = device_watcher(watch_devices).context("Setting up device watcher")?;
     let config_watcher = config_watcher(watch_config, &config_paths).context("Setting up config watcher")?;
     let watchers: Vec<_> = device_watcher.iter().chain(config_watcher.iter()).collect();
-    let mut handler = EventHandler::new(timer, &config.default_mode, delay, build_client(!no_window_logging));
+    let mut handler = EventHandler::new(Box::new(timer), &config.default_mode, delay, build_client(!no_window_logging));
     let vendor = u16::from_str_radix(vendor.unwrap_or_default().trim_start_matches("0x"), 16).unwrap_or(0x1234);
     let product = u16::from_str_radix(product.unwrap_or_default().trim_start_matches("0x"), 16).unwrap_or(0x5678);
     let output_device = match output_device(

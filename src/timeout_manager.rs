@@ -1,75 +1,69 @@
-use nix::sys::time::TimeSpec;
-use nix::sys::timerfd::{ClockId, Expiration, TimerFd, TimerFlags, TimerSetTimeFlags};
+use crate::timer::PlatformTimer;
 use std::cell::RefCell;
-use std::os::unix::io::{AsRawFd, RawFd};
 use std::time::{Duration, Instant};
+
+#[cfg(target_os = "linux")]
+use std::os::unix::io::RawFd;
 
 static RESOLUTION: Duration = Duration::from_millis(1);
 
 #[derive(Debug)]
 struct State {
-    timer_fd: RawFd,
-    timer: TimerFd,
     delays: Vec<Instant>,
 }
 
-#[derive(Debug)]
 pub struct TimeoutManager {
+    timer: Box<dyn PlatformTimer>,
+    #[cfg(target_os = "linux")]
+    timer_fd: RawFd,
     state: RefCell<State>,
 }
 
+// Manual Debug impl since Box<dyn PlatformTimer> doesn't implement Debug
+impl std::fmt::Debug for TimeoutManager {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TimeoutManager")
+            .field("state", &self.state)
+            .finish()
+    }
+}
+
 impl TimeoutManager {
+    #[cfg(target_os = "linux")]
     pub fn new() -> Self {
-        let timer = TimerFd::new(ClockId::CLOCK_MONOTONIC, TimerFlags::empty()).unwrap();
+        let linux_timer = crate::timer::LinuxTimer::new().unwrap();
+        let timer_fd = linux_timer.as_raw_fd();
         Self {
-            state: RefCell::new(State {
-                timer_fd: timer.as_raw_fd(),
-                timer,
-                delays: vec![],
-            }),
+            timer: Box::new(linux_timer),
+            timer_fd,
+            state: RefCell::new(State { delays: vec![] }),
         }
     }
 
+    #[cfg(target_os = "linux")]
     pub fn get_timer_fd(&self) -> RawFd {
-        self.state.borrow().timer_fd
+        self.timer_fd
     }
 
-    pub fn set_timeout(&self, delay: Duration) -> nix::Result<()> {
-        set_timeout(&mut self.state.borrow_mut(), delay)
+    pub fn set_timeout(&self, delay: Duration) -> anyhow::Result<()> {
+        self.timer.set_oneshot(RESOLUTION)?;
+        self.state.borrow_mut().delays.push(Instant::now() + delay);
+        Ok(())
     }
 
     pub fn need_timeout(&self) -> anyhow::Result<bool> {
-        need_timeout(&mut self.state.borrow_mut())
+        let mut state = self.state.borrow_mut();
+        let now = Instant::now();
+
+        let need_timeout = state.delays.iter().any(|timeout_inst| timeout_inst <= &now);
+        state.delays.retain(|&timeout_inst| timeout_inst > now);
+
+        if state.delays.is_empty() {
+            self.timer.unset()?;
+        } else {
+            self.timer.set_oneshot(RESOLUTION)?;
+        }
+
+        Ok(need_timeout)
     }
-}
-
-fn set_timeout(state: &mut State, delay: Duration) -> nix::Result<()> {
-    set_timer(state)?;
-
-    state.delays.push(Instant::now() + delay);
-
-    Ok(())
-}
-
-fn need_timeout(state: &mut State) -> anyhow::Result<bool> {
-    let now = Instant::now();
-
-    let need_timeout = state.delays.iter().any(|timeout_inst| timeout_inst <= &now);
-
-    state.delays.retain(|&timeout_inst| timeout_inst > now);
-
-    if state.delays.is_empty() {
-        state.timer.unset()?;
-    } else {
-        set_timer(state)?;
-    }
-
-    Ok(need_timeout)
-}
-
-// Could pick the minimal delay to avoid unneeded ticks.
-fn set_timer(state: &mut State) -> nix::Result<()> {
-    state
-        .timer
-        .set(Expiration::OneShot(TimeSpec::from_duration(RESOLUTION)), TimerSetTimeFlags::empty())
 }
