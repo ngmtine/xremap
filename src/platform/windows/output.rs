@@ -2,7 +2,8 @@ use crate::platform::OutputSink;
 use crate::platform::windows::key_mapping;
 use std::io;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_SCANCODE,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
+    KEYEVENTF_SCANCODE,
 };
 
 pub struct SendInputSink;
@@ -18,11 +19,12 @@ impl OutputSink for SendInputSink {
         let vk = key_mapping::evdev_to_vk(code);
         let scan = key_mapping::evdev_to_scan(code);
         let mut flags = KEYEVENTF_SCANCODE;
+        if key_mapping::is_extended_key(code) {
+            flags |= KEYEVENTF_EXTENDEDKEY;
+        }
         if value == 0 {
-            // Release
             flags |= KEYEVENTF_KEYUP;
         }
-        // value == 2 (Repeat) is treated as another press
 
         let input = INPUT {
             r#type: INPUT_KEYBOARD,

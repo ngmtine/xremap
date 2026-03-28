@@ -269,10 +269,68 @@ pub fn evdev_to_vk(evdev_code: u16) -> VIRTUAL_KEY {
     VIRTUAL_KEY(0)
 }
 
+/// Extended keys that require KEYEVENTF_EXTENDEDKEY flag.
+/// These are evdev codes for keys that have 0xE0 prefix scan codes on Windows.
+static EXTENDED_EVDEV_CODES: &[u16] = &[
+    96,  // KEY_KPENTER
+    97,  // KEY_RIGHTCTRL
+    98,  // KEY_KPSLASH
+    99,  // KEY_SYSRQ (PrintScreen)
+    100, // KEY_RIGHTALT
+    102, // KEY_HOME
+    103, // KEY_UP
+    104, // KEY_PAGEUP
+    105, // KEY_LEFT
+    106, // KEY_RIGHT
+    107, // KEY_END
+    108, // KEY_DOWN
+    109, // KEY_PAGEDOWN
+    110, // KEY_INSERT
+    111, // KEY_DELETE
+    113, // KEY_MUTE
+    114, // KEY_VOLUMEDOWN
+    115, // KEY_VOLUMEUP
+    119, // KEY_PAUSE
+    125, // KEY_LEFTMETA
+    126, // KEY_RIGHTMETA
+    127, // KEY_COMPOSE (Apps)
+];
+
+/// Returns true if the evdev code corresponds to a Windows extended key.
+pub fn is_extended_key(evdev_code: u16) -> bool {
+    EXTENDED_EVDEV_CODES.contains(&evdev_code)
+}
+
 /// Convert an evdev scan code to a Windows hardware scan code.
-/// Falls back to 0 if no direct mapping is known.
+/// Extended keys return their base scan code (without 0xE0 prefix);
+/// the caller must set KEYEVENTF_EXTENDEDKEY separately.
 pub fn evdev_to_scan(evdev_code: u16) -> u16 {
-    // For most keys, the evdev code happens to match the AT scan code set 1.
-    // This is a simplification; a full table would be more accurate.
-    evdev_code
+    // Evdev codes 1-88 map directly to AT scan code set 1.
+    // Extended keys need specific mappings.
+    match evdev_code {
+        96 => 0x1C,  // KEY_KPENTER
+        97 => 0x1D,  // KEY_RIGHTCTRL
+        98 => 0x35,  // KEY_KPSLASH
+        99 => 0x37,  // KEY_SYSRQ (PrintScreen)
+        100 => 0x38, // KEY_RIGHTALT
+        102 => 0x47, // KEY_HOME
+        103 => 0x48, // KEY_UP
+        104 => 0x49, // KEY_PAGEUP
+        105 => 0x4B, // KEY_LEFT
+        106 => 0x4D, // KEY_RIGHT
+        107 => 0x4F, // KEY_END
+        108 => 0x50, // KEY_DOWN
+        109 => 0x51, // KEY_PAGEDOWN
+        110 => 0x52, // KEY_INSERT
+        111 => 0x53, // KEY_DELETE
+        113 => 0x20, // KEY_MUTE
+        114 => 0x2E, // KEY_VOLUMEDOWN
+        115 => 0x30, // KEY_VOLUMEUP
+        119 => 0x45, // KEY_PAUSE (special case, but mark as extended)
+        125 => 0x5B, // KEY_LEFTMETA
+        126 => 0x5C, // KEY_RIGHTMETA
+        127 => 0x5D, // KEY_COMPOSE (Apps)
+        // Standard keys: evdev code matches AT scan code set 1
+        code => code,
+    }
 }
