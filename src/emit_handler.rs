@@ -1,4 +1,4 @@
-use crate::device::InputDeviceInfo;
+use crate::input_device_info::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, KeyValue};
 use crate::event_handler::{MODIFIER_KEYS, PRESS, RELEASE, REPEAT};
 use crate::key::Key;

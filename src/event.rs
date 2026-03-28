@@ -1,4 +1,4 @@
-use crate::device::InputDeviceInfo;
+use crate::input_device_info::InputDeviceInfo;
 use crate::key::Key;
 use std::rc::Rc;
 

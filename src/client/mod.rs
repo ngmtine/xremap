@@ -1,4 +1,4 @@
-use crate::util::print_table;
+use crate::print_table::print_table;
 
 #[cfg(feature = "cosmic")]
 mod cosmic_client;
@@ -20,6 +20,8 @@ mod socket_monitor;
 mod wlroots_client;
 #[cfg(feature = "x11")]
 mod x11_client;
+#[cfg(target_os = "windows")]
+mod windows_client;
 
 mod null_client;
 
@@ -135,6 +137,8 @@ pub fn build_client(log_window_changes: bool) -> WMClient {
         WMClient::new("COSMIC", Box::new(cosmic_client::CosmicClient::new()), log_window_changes),
         #[cfg(feature = "socket")]
         WMClient::new("Socket", Box::new(socket_client::SocketClient::new()), log_window_changes),
+        #[cfg(target_os = "windows")]
+        WMClient::new("Windows", Box::new(windows_client::WindowsClient::new()), log_window_changes),
     ];
 
     if clients.len() == 0 {

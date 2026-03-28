@@ -1,82 +1,113 @@
-use crate::client::print_open_windows;
-use crate::config::Config;
-use crate::device::{
-    device_watcher, get_input_devices, output_device, print_device_details, print_device_list, DEVICE_NAME,
-};
-use crate::event_handler::EventHandler;
-use crate::operator_handler::OperatorHandler;
-use crate::operators::get_operator_handler;
-use crate::throttle_emit::ThrottleEmit;
-use crate::timeout_manager::TimeoutManager;
-use action_dispatcher::ActionDispatcher;
 use anyhow::{anyhow, bail, Context};
 use clap::{CommandFactory, Parser, ValueEnum};
 use clap_complete::Shell;
-use client::build_client;
-use config::{config_watcher, load_configs};
-use device::InputDevice;
-use event::Event;
-use nix::libc::ENODEV;
-use nix::sys::inotify::{AddWatchFlags, Inotify, InotifyEvent};
-use nix::sys::select::select;
-use nix::sys::select::FdSet;
-use crate::timer::LinuxTimer;
-use std::collections::HashMap;
 use std::io::stdout;
-use std::os::unix::io::{AsRawFd, RawFd};
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::time::Duration;
+
+#[cfg(target_os = "linux")]
+use crate::client::print_open_windows;
+use crate::config::Config;
+#[cfg(target_os = "linux")]
+use crate::device::{
+    device_watcher, get_input_devices, output_device, print_device_details, print_device_list, DEVICE_NAME,
+};
+#[cfg(target_os = "linux")]
+use crate::event_handler::EventHandler;
+#[cfg(target_os = "linux")]
+use crate::operator_handler::OperatorHandler;
+#[cfg(target_os = "linux")]
+use crate::operators::get_operator_handler;
+#[cfg(target_os = "linux")]
+use crate::throttle_emit::ThrottleEmit;
+#[cfg(target_os = "linux")]
+use crate::timeout_manager::TimeoutManager;
+#[cfg(target_os = "linux")]
+use action_dispatcher::ActionDispatcher;
+#[cfg(target_os = "linux")]
+use client::build_client;
+use config::load_configs;
+#[cfg(target_os = "linux")]
+use config::config_watcher;
+#[cfg(target_os = "linux")]
+use device::InputDevice;
+#[cfg(target_os = "linux")]
+use event::Event;
+#[cfg(target_os = "linux")]
+use nix::libc::ENODEV;
+#[cfg(target_os = "linux")]
+use nix::sys::inotify::{AddWatchFlags, Inotify, InotifyEvent};
+#[cfg(target_os = "linux")]
+use nix::sys::select::select;
+#[cfg(target_os = "linux")]
+use nix::sys::select::FdSet;
+#[cfg(target_os = "linux")]
+use crate::timer::LinuxTimer;
+#[cfg(target_os = "linux")]
+use std::collections::HashMap;
+#[cfg(target_os = "linux")]
+use std::os::unix::io::{AsRawFd, RawFd};
+#[cfg(target_os = "linux")]
+use std::rc::Rc;
 
 mod action;
 mod action_dispatcher;
 mod client;
 mod config;
+#[cfg(target_os = "linux")]
 mod device;
 mod emit_handler;
 mod event;
+mod input_device_info;
 mod key;
 mod event_handler;
+#[cfg(target_os = "linux")]
 mod operator_double_tap;
+#[cfg(target_os = "linux")]
 mod operator_handler;
+#[cfg(target_os = "linux")]
 mod operator_sim;
+#[cfg(target_os = "linux")]
 mod operators;
 mod platform;
-#[cfg(test)]
+mod print_table;
+#[cfg(all(test, target_os = "linux"))]
 mod tests;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_disguised_events_in;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_disguised_events_out;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_extra_modifiers;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_keymap_mark;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_keymap_mode;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_modmap_keys;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_modmap_mul_purpose;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_modmap_mul_purpose_tap_preferred;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_modmap_press_release_key;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_nested_remap;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_operator_double_tap;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_operator_handler;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_operator_sim;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_throttle_emit;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests_virtual_modifier;
 mod throttle_emit;
+#[cfg(target_os = "linux")]
 mod timeout_manager;
 mod timer;
+#[cfg(target_os = "linux")]
 mod util;
 
 #[derive(Parser, Debug)]
@@ -153,12 +184,31 @@ enum WatchTargets {
     Config,
 }
 
+#[cfg(target_os = "linux")]
 // TODO: Unify this with Event
 enum ReloadEvent {
     ReloadConfig,
     ReloadDevices,
 }
 
+#[cfg(target_os = "windows")]
+fn main() -> anyhow::Result<()> {
+    env_logger::init();
+    let args = Args::parse();
+
+    if let Some(shell) = args.completions {
+        let mut cmd = Args::command();
+        clap_complete::generate(shell, &mut cmd, "xremap", &mut stdout());
+        return Ok(());
+    }
+
+    let _config = load_configs(&args.configs).map_err(|e| anyhow::anyhow!("{}", e))?;
+
+    // TODO: Phase 5 - implement Windows event loop
+    bail!("Windows support is not yet fully implemented. Platform abstraction layer is ready.");
+}
+
+#[cfg(target_os = "linux")]
 fn main() -> anyhow::Result<()> {
     env_logger::init();
 
@@ -346,6 +396,7 @@ fn main() -> anyhow::Result<()> {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn select_readable<'a>(
     devices: impl Iterator<Item = &'a InputDevice>,
     watchers: &[&Inotify],
@@ -365,6 +416,7 @@ fn select_readable<'a>(
     Ok(read_fds)
 }
 
+#[cfg(target_os = "linux")]
 // Return false when a removed device is found.
 fn handle_input_events(
     input_device: &mut InputDevice,
@@ -389,6 +441,7 @@ fn handle_input_events(
     Ok(device_exists)
 }
 
+#[cfg(target_os = "linux")]
 // Handle an Event with EventHandler, and dispatch Actions with ActionDispatcher
 fn handle_events(
     handler: &mut EventHandler,
@@ -410,6 +463,7 @@ fn handle_events(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn handle_device_changes(
     events: Vec<InotifyEvent>,
     input_devices: &mut HashMap<PathBuf, InputDevice>,
@@ -432,6 +486,7 @@ fn handle_device_changes(
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 fn handle_config_changes(
     events: Vec<InotifyEvent>,
     input_devices: &mut HashMap<PathBuf, InputDevice>,

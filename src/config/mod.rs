@@ -21,6 +21,7 @@ use crate::config::expmap::Expmap;
 use crate::key::Key;
 use keymap::Keymap;
 use modmap::Modmap;
+#[cfg(target_os = "linux")]
 use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
 use serde::{de::IgnoredAny, Deserialize, Deserializer};
 use std::{
@@ -117,6 +118,7 @@ pub fn load_configs(filenames: &[PathBuf]) -> Result<Config, Box<dyn error::Erro
     Ok(config)
 }
 
+#[cfg(target_os = "linux")]
 pub fn config_watcher(watch: bool, files: &Vec<PathBuf>) -> anyhow::Result<Option<Inotify>> {
     if watch {
         let inotify = Inotify::init(InitFlags::IN_NONBLOCK)?;
