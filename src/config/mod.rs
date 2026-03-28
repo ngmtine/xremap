@@ -36,6 +36,7 @@ use self::{
     keymap::{build_keymap_table, KeymapEntry},
 };
 
+#[allow(dead_code)]
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {

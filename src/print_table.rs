@@ -1,4 +1,5 @@
 /// Prints a table to stdout with dynamically calculated widths.
+#[allow(dead_code)]
 pub fn print_table(table: Vec<Vec<String>>) {
     let mut column_widths: Vec<usize> = table[0].iter().map(|_| 0).collect();
     let column_count = column_widths.len();

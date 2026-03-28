@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 /// Key type for Windows that is API-compatible with evdev::KeyCode used on Linux.
 /// This is a newtype wrapper around u16 key codes.
 

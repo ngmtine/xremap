@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_with::{serde_as, DurationMilliSeconds};
 use std::time::Duration;
 
+#[allow(dead_code)]
 #[serde_as]
 #[derive(Clone, Debug, Deserialize)]
 pub struct Simkey {

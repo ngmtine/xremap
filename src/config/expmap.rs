@@ -10,8 +10,10 @@ pub struct Expmap {
     #[allow(dead_code)]
     #[serde(default)]
     pub name: String,
+    #[allow(dead_code)]
     #[serde(default)]
     pub chords: Vec<Simkey>,
+    #[allow(dead_code)]
     #[serde(default, deserialize_with = "deserialize_experimental_remap")]
     pub remap: HashMap<Key, ExpmapOperator>,
 }

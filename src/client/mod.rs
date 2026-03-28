@@ -25,6 +25,7 @@ mod windows_client;
 
 mod null_client;
 
+#[allow(dead_code)]
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct WindowInfo {
     // The order of fields matters because they define sort order.
@@ -33,6 +34,7 @@ pub struct WindowInfo {
     pub win_id: Option<String>,
 }
 
+#[allow(dead_code)]
 pub trait Client {
     fn supported(&mut self) -> bool;
     fn current_application(&mut self) -> Option<String>;
@@ -107,6 +109,7 @@ impl WMClient {
         result
     }
 
+    #[allow(dead_code)]
     pub fn run(&mut self, command: &Vec<String>) -> anyhow::Result<bool> {
         if self.check_supported().is_some() {
             return self.client.run(command);
@@ -114,6 +117,7 @@ impl WMClient {
         Ok(false)
     }
 
+    #[allow(dead_code)]
     pub fn window_list(&mut self) -> anyhow::Result<Vec<WindowInfo>> {
         self.client.window_list()
     }
@@ -153,6 +157,7 @@ pub fn build_client(log_window_changes: bool) -> WMClient {
     }
 }
 
+#[allow(dead_code)]
 pub fn print_open_windows() -> anyhow::Result<()> {
     let mut wmclient = build_client(false);
 

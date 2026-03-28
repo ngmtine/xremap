@@ -5,12 +5,14 @@ use serde_with::{serde_as, DurationMilliSeconds};
 use std::fmt::Debug;
 use std::time::Duration;
 
+#[allow(dead_code)]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
 pub enum ExpmapOperator {
     DoubleTap(DoubleTap),
 }
 
+#[allow(dead_code)]
 #[serde_as]
 #[derive(Clone, Debug, Deserialize)]
 pub struct DoubleTap {

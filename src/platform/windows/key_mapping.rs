@@ -159,6 +159,7 @@ pub fn evdev_to_scan(evdev_code: u16) -> u16 {
 
 /// Convert an evdev scan code to a Windows VK code for SendInput.
 /// Used alongside evdev_to_scan. Returns VK 0 if no mapping exists.
+#[allow(dead_code)]
 pub fn evdev_to_vk(evdev_code: u16) -> VIRTUAL_KEY {
     let vk = match evdev_code {
         1 => 0x1B,   // KEY_ESC -> VK_ESCAPE

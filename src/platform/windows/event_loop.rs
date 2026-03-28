@@ -1,4 +1,3 @@
-use crate::action::Action;
 use crate::action_dispatcher::ActionDispatcher;
 use crate::client::build_client;
 use crate::config::Config;
@@ -117,7 +116,7 @@ pub fn run_windows_event_loop(
 
     // Cleanup
     unsafe {
-        KillTimer(None, TIMER_ID_OVERRIDE);
+        let _ = KillTimer(None, TIMER_ID_OVERRIDE);
         let _ = UnhookWindowsHookEx(hook);
     }
 

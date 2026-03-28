@@ -1,3 +1,4 @@
+#[cfg(target_os = "linux")]
 use anyhow::{anyhow, bail, Context};
 use clap::{CommandFactory, Parser, ValueEnum};
 use clap_complete::Shell;
@@ -56,10 +57,13 @@ mod client;
 mod config;
 #[cfg(target_os = "linux")]
 mod device;
+#[allow(dead_code)]
 mod emit_handler;
+#[allow(dead_code)]
 mod event;
 mod input_device_info;
 mod key;
+#[allow(dead_code)]
 mod event_handler;
 #[cfg(target_os = "linux")]
 mod operator_double_tap;
