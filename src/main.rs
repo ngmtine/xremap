@@ -202,10 +202,17 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let _config = load_configs(&args.configs).map_err(|e| anyhow::anyhow!("{}", e))?;
+    let config = load_configs(&args.configs).map_err(|e| anyhow::anyhow!("{}", e))?;
 
-    // TODO: Phase 5 - implement Windows event loop
-    bail!("Windows support is not yet fully implemented. Platform abstraction layer is ready.");
+    let keypress_delay = Duration::from_millis(config.keypress_delay_ms);
+    let throttle_ms = config.throttle_ms;
+
+    platform::windows::event_loop::run_windows_event_loop(
+        config,
+        args.no_window_logging,
+        keypress_delay,
+        throttle_ms,
+    )
 }
 
 #[cfg(target_os = "linux")]

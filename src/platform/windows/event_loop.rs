@@ -1,0 +1,217 @@
+use crate::action::Action;
+use crate::action_dispatcher::ActionDispatcher;
+use crate::client::{build_client, WMClient};
+use crate::config::Config;
+use crate::event::{Event, KeyEvent, KeyValue};
+use crate::event_handler::EventHandler;
+use crate::input_device_info::InputDeviceInfo;
+use crate::platform::windows::input::{KeyboardHookInput, KeyboardHookEvent};
+use crate::platform::windows::output::SendInputSink;
+use crate::platform::windows::process::WindowsProcessSpawner;
+use crate::platform::windows::timer::WindowsTimer;
+use crate::throttle_emit::ThrottleEmit;
+use log::{debug, error};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::ptr;
+use std::rc::Rc;
+use std::time::Duration;
+use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
+    UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
+    WM_SYSKEYDOWN, WM_SYSKEYUP,
+};
+
+// Thread-local state for the hook callback (Windows hooks use a global callback)
+thread_local! {
+    static HOOK_STATE: RefCell<Option<HookState>> = RefCell::new(None);
+}
+
+struct HookState {
+    input: KeyboardHookInput,
+    handler: EventHandler,
+    dispatcher: ActionDispatcher,
+    config: Config,
+    device_info: Rc<InputDeviceInfo>,
+    /// If true, suppress the key event (we consumed it)
+    suppress: bool,
+}
+
+/// Extra info value set by SendInput to identify our injected events.
+pub(crate) const XREMAP_INJECTED: usize = 0x5852454D; // "XREM" in hex
+
+/// Install the keyboard hook and run the message loop.
+/// This function blocks until the message loop exits.
+pub fn run_windows_event_loop(
+    config: Config,
+    no_window_logging: bool,
+    keypress_delay: Duration,
+    throttle_ms: u64,
+) -> anyhow::Result<()> {
+    let timer = WindowsTimer::new()?;
+    let client = build_client(!no_window_logging);
+
+    let handler = EventHandler::new(
+        Box::new(timer),
+        &config.default_mode,
+        keypress_delay,
+        client,
+    );
+
+    let throttle_emit = if throttle_ms == 0 {
+        None
+    } else {
+        Some(ThrottleEmit::new(Duration::from_millis(throttle_ms)))
+    };
+
+    let dispatcher = ActionDispatcher::new(
+        Box::new(SendInputSink::new()),
+        Box::new(WindowsProcessSpawner::new()),
+        throttle_emit,
+    );
+
+    let device_info = Rc::new(InputDeviceInfo {
+        name: "Windows Keyboard Hook".to_string(),
+        path: PathBuf::from("windows://keyboard"),
+        product: 0,
+        vendor: 0,
+    });
+
+    // Set up thread-local hook state
+    HOOK_STATE.with(|state| {
+        *state.borrow_mut() = Some(HookState {
+            input: KeyboardHookInput::new(),
+            handler,
+            dispatcher,
+            config,
+            device_info,
+            suppress: false,
+        });
+    });
+
+    // Install the low-level keyboard hook
+    let hook = unsafe {
+        SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0)?
+    };
+
+    println!("xremap: Windows keyboard hook installed. Press Ctrl+C to exit.");
+
+    // Message loop - required for the hook to receive callbacks
+    let result = run_message_loop();
+
+    // Cleanup
+    unsafe {
+        let _ = UnhookWindowsHookEx(hook);
+    }
+
+    HOOK_STATE.with(|state| {
+        *state.borrow_mut() = None;
+    });
+
+    result
+}
+
+fn run_message_loop() -> anyhow::Result<()> {
+    let mut msg = MSG::default();
+    loop {
+        let ret = unsafe { GetMessageW(&mut msg, None, 0, 0) };
+        if ret.0 == 0 || ret.0 == -1 {
+            break;
+        }
+        unsafe {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    Ok(())
+}
+
+/// The low-level keyboard hook callback.
+/// Called by Windows whenever a key event occurs system-wide.
+unsafe extern "system" fn keyboard_hook_proc(
+    code: i32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    // HC_ACTION = 0
+    if code < 0 {
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+
+    let kb_struct = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+
+    // Skip events injected by us (identified by dwExtraInfo)
+    if kb_struct.dwExtraInfo == XREMAP_INJECTED {
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+
+    // Only process key events
+    let msg = wparam.0 as u32;
+    if msg != WM_KEYDOWN && msg != WM_KEYUP && msg != WM_SYSKEYDOWN && msg != WM_SYSKEYUP {
+        return CallNextHookEx(None, code, wparam, lparam);
+    }
+
+    let mut should_suppress = false;
+
+    HOOK_STATE.with(|state| {
+        if let Some(hook_state) = state.borrow_mut().as_mut() {
+            // Translate the Windows event to an evdev-compatible event
+            if let Some(hook_event) = hook_state.input.translate_hook_event(
+                kb_struct.vkCode as u16,
+                kb_struct.scanCode as u16,
+                kb_struct.flags.0,
+            ) {
+                // Process through the remapping engine
+                should_suppress = process_key_event(hook_state, &hook_event);
+            }
+        }
+    });
+
+    if should_suppress {
+        // Return 1 to suppress the original key event
+        LRESULT(1)
+    } else {
+        CallNextHookEx(None, code, wparam, lparam)
+    }
+}
+
+/// Process a translated key event through EventHandler and ActionDispatcher.
+/// Returns true if the original event should be suppressed.
+fn process_key_event(state: &mut HookState, hook_event: &KeyboardHookEvent) -> bool {
+    let key_value = match hook_event.value {
+        0 => KeyValue::Release,
+        1 => KeyValue::Press,
+        2 => KeyValue::Repeat,
+        _ => return false,
+    };
+
+    let key = crate::key::Key::new(hook_event.code);
+    let event = Event::KeyEvent(
+        state.device_info.clone(),
+        KeyEvent::new(key, key_value),
+    );
+
+    match state.handler.on_events(&vec![event], &state.config) {
+        Ok(actions) => {
+            // If there are actions, we consumed the event
+            let has_actions = !actions.is_empty();
+
+            for action in actions {
+                if let Err(e) = state.dispatcher.on_action(action, |cmd| {
+                    // Client run callback - not used on Windows currently
+                    Ok(false)
+                }) {
+                    error!("Error dispatching action: {e:?}");
+                }
+            }
+
+            // Suppress original event when we have remapped actions
+            has_actions
+        }
+        Err(e) => {
+            error!("Error processing event: {e:?}");
+            false
+        }
+    }
+}

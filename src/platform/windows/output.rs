@@ -32,7 +32,7 @@ impl OutputSink for SendInputSink {
                     wScan: scan,
                     dwFlags: flags,
                     time: 0,
-                    dwExtraInfo: 0,
+                    dwExtraInfo: super::event_loop::XREMAP_INJECTED,
                 },
             },
         };
