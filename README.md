@@ -1,3 +1,5 @@
+> **Note:** This fork adds experimental Windows support. The entire Windows porting effort was conducted as a vibe coding session with [Claude Code](https://claude.ai/claude-code) (Anthropic Claude Opus 4.6). All platform abstraction layers, Windows API integrations, and bug fixes were designed and implemented through AI-assisted development.
+
 # <img src='.github/xremap.png' style='height: 32px; margin-top: 8px; margin-bottom: -4px;' alt='Xremap'> :keyboard:
 
 ![crates.io](https://img.shields.io/crates/v/xremap) [![GitHub Actions](https://github.com/k0kubun/xremap/actions/workflows/build.yml/badge.svg)](https://github.com/k0kubun/xremap/actions/workflows/build.yml)
