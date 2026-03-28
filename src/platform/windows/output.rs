@@ -57,7 +57,8 @@ impl OutputSink for SendInputSink {
     }
 
     fn emit_raw(&mut self, r#type: u16, code: u16, value: i32) -> io::Result<()> {
-        // On Windows, we only handle key events (type == 1 == EV_KEY)
+        // On Windows, only key events (type == 1 == EV_KEY) are supported.
+        // Other event types (EV_SYN, EV_REL, etc.) are Linux-specific and ignored.
         if r#type == 1 {
             self.emit_key(code, value)
         } else {

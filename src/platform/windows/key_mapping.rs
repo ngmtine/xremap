@@ -124,8 +124,8 @@ const VK_F22: u16 = 0x85;
 const VK_F23: u16 = 0x86;
 const VK_F24: u16 = 0x87;
 
-/// (Windows VK code, evdev scan code) pairs
-/// Sorted by evdev code for binary search on evdev_to_vk.
+/// (Windows VK code, evdev scan code) pairs.
+/// Ordering does not matter — O(1) lookup tables are built at init.
 static VK_TO_EVDEV_TABLE: &[(u16, u16)] = &[
     (VK_ESCAPE, 1),       // KEY_ESC
     (VK_1, 2),            // KEY_1
