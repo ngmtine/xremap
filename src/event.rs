@@ -1,5 +1,6 @@
 use crate::device::InputDeviceInfo;
-use evdev::{EventType, InputEvent, KeyCode as Key};
+use evdev::{EventType, InputEvent};
+use crate::key::Key;
 use std::rc::Rc;
 
 // Input to EventHandler. This should only contain things that are easily testable.

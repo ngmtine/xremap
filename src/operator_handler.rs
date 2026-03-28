@@ -2,7 +2,7 @@ use crate::emit_handler::{Emit, EmitHandler};
 use crate::event::Event;
 use crate::event_handler::PRESS;
 use crate::operators::{ActiveOperator, OperatorAction, StaticOperator};
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use std::collections::HashMap;
 use std::usize;
 

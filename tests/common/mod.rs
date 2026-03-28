@@ -5,7 +5,8 @@ pub mod xremap_controller;
 
 use crate::common::inputevent_formatter::get_pretty_events;
 use evdev::uinput::VirtualDevice;
-use evdev::{AttributeSet, BusType, Device, EventType, InputEvent, InputId, KeyCode, SwitchCode};
+use evdev::{AttributeSet, BusType, Device, EventType, InputEvent, InputId, SwitchCode};
+use xremap::key::Key as KeyCode;
 use std::iter::repeat_with;
 use std::path::PathBuf;
 use std::time::Duration;

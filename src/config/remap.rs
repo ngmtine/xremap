@@ -1,4 +1,4 @@
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use serde::Deserialize;
 
 use crate::config::application::deserialize_string_or_vec;

@@ -1,5 +1,6 @@
 use crate::throttle_emit::ThrottleEmit;
-use evdev::{uinput::VirtualDevice, EventType, InputEvent, KeyCode as Key};
+use evdev::{uinput::VirtualDevice, EventType, InputEvent};
+use crate::key::Key;
 use fork::{fork, setsid, Fork};
 use log::debug;
 use log::error;

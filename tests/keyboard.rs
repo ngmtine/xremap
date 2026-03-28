@@ -1,7 +1,7 @@
 #![cfg(feature = "device-test")]
 
 use crate::common::{final_event_state, key_press, xremap_controller::XremapController};
-use evdev::KeyCode;
+use xremap::key::Key as KeyCode;
 
 mod common;
 

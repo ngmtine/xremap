@@ -1,5 +1,5 @@
 use crate::event_handler::{MODIFIER_KEYS, PRESS, RELEASE};
-use evdev::KeyCode;
+use crate::key::Key as KeyCode;
 use log::debug;
 use std::collections::HashMap;
 use std::thread::sleep;

@@ -3,7 +3,7 @@
 use crate::common::xremap_controller::XremapController;
 use crate::common::{assert_events, key_press, key_release};
 use anyhow::Result;
-use evdev::KeyCode as Key;
+use xremap::key::Key;
 use indoc::indoc;
 use std::thread;
 use std::time::Duration;

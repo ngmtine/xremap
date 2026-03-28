@@ -18,7 +18,7 @@ extern crate serde_yaml;
 extern crate toml;
 
 use crate::config::expmap::Expmap;
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use keymap::Keymap;
 use modmap::Modmap;
 use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};

@@ -6,7 +6,7 @@ use crate::operator_sim::SimOperator;
 use crate::operators::StaticOperator;
 use crate::tests::assert_events;
 use crate::timeout_manager::TimeoutManager;
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use std::rc::Rc;
 use std::thread;
 use std::time::Duration;

@@ -1,7 +1,7 @@
 use super::deserialize_keys;
 use super::keymap_action::{Actions, KeymapAction};
 use crate::config::key::deserialize_key;
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use serde::{Deserialize, Deserializer};
 use serde_with::{serde_as, DurationMilliSeconds};
 use std::time::Duration;

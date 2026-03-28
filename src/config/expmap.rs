@@ -1,6 +1,6 @@
 use crate::config::modmap::KeyWrapper;
 use crate::config::{expmap_operator::ExpmapOperator, expmap_simkey::Simkey};
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
 

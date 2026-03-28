@@ -1,6 +1,6 @@
 use evdev::EventType;
 use evdev::InputEvent;
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use indoc::indoc;
 use nix::sys::timerfd::{ClockId, TimerFd, TimerFlags};
 use std::path::PathBuf;

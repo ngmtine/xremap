@@ -1,4 +1,5 @@
-use evdev::{InputEvent, KeyCode as Key};
+use evdev::InputEvent;
+use xremap::key::Key;
 
 pub fn get_pretty_events(value: impl AsRef<Vec<InputEvent>>) -> String {
     let mut result = "".to_string();

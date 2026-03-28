@@ -35,6 +35,7 @@ mod config;
 mod device;
 mod emit_handler;
 mod event;
+mod key;
 mod event_handler;
 mod operator_double_tap;
 mod operator_handler;

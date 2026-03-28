@@ -7,7 +7,7 @@ use crate::operator_double_tap::DoubleTapOperator;
 use crate::operator_handler::OperatorHandler;
 use crate::operator_sim::SimOperator;
 use crate::timeout_manager::TimeoutManager;
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use std::fmt::Debug;
 use std::rc::Rc;
 

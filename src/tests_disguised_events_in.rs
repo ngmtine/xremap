@@ -3,7 +3,7 @@ use crate::event::Event;
 use crate::event::RelativeEvent;
 use crate::event::{KeyEvent, KeyValue};
 use crate::tests::assert_actions;
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use evdev::RelativeAxisCode;
 use indoc::indoc;
 use std::time::Duration;

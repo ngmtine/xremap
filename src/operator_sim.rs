@@ -5,7 +5,7 @@ use crate::event_handler::{PRESS, RELEASE, REPEAT};
 use crate::operators::map_actions;
 use crate::operators::{ActiveOperator, OperatorAction, StaticOperator};
 use crate::timeout_manager::TimeoutManager;
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use log::error;
 use std::mem::swap;
 use std::rc::Rc;

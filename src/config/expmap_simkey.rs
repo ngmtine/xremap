@@ -1,6 +1,6 @@
 use crate::config::deserialize_keys;
 use crate::config::expmap_operator::{deserialize_expmap_actions, ExpmapAction};
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use serde::Deserialize;
 use serde_with::{serde_as, DurationMilliSeconds};
 use std::time::Duration;

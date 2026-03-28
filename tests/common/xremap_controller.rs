@@ -2,7 +2,8 @@ use crate::common::{
     get_random_device_name, get_virtual_device, key_press, wait_for_device, wait_for_grabbed, VirtualDeviceInfo,
 };
 use anyhow::{bail, Result};
-use evdev::{Device, EventType, FetchEventsSynced, InputEvent, KeyCode as Key};
+use evdev::{Device, EventType, FetchEventsSynced, InputEvent};
+use xremap::key::Key;
 use nix::sys::select::{select, FdSet};
 use nix::sys::time::TimeValLike;
 use std::cell::Cell;

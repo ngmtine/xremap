@@ -1,7 +1,7 @@
 use crate::action::Action;
 use crate::event::{Event, KeyEvent, KeyValue};
 use crate::tests::{assert_actions, get_input_device_info, EventHandlerForTest};
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use indoc::indoc;
 use std::thread::sleep;
 use std::time::Duration;

@@ -1,7 +1,7 @@
 use crate::event_handler::{PRESS, RELEASE};
 use crate::throttle_emit::ThrottleEmit;
 use anyhow::Result;
-use evdev::KeyCode;
+use crate::key::Key as KeyCode;
 use std::thread::sleep;
 use std::time::{Duration, SystemTime};
 

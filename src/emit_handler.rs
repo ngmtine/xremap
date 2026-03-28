@@ -1,7 +1,7 @@
 use crate::device::InputDeviceInfo;
 use crate::event::{Event, KeyEvent, KeyValue};
 use crate::event_handler::{MODIFIER_KEYS, PRESS, RELEASE, REPEAT};
-use evdev::KeyCode as Key;
+use crate::key::Key;
 use log::warn;
 use std::rc::Rc;
 
