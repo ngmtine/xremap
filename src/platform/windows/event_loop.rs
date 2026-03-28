@@ -1,26 +1,26 @@
 use crate::action::Action;
 use crate::action_dispatcher::ActionDispatcher;
-use crate::client::{build_client, WMClient};
+use crate::client::build_client;
 use crate::config::Config;
 use crate::event::{Event, KeyEvent, KeyValue};
 use crate::event_handler::EventHandler;
 use crate::input_device_info::InputDeviceInfo;
-use crate::platform::windows::input::{KeyboardHookInput, KeyboardHookEvent};
+use crate::platform::windows::input::{KeyboardHookEvent, KeyboardHookInput};
 use crate::platform::windows::output::SendInputSink;
 use crate::platform::windows::process::WindowsProcessSpawner;
 use crate::platform::windows::timer::WindowsTimer;
 use crate::throttle_emit::ThrottleEmit;
-use log::{debug, error};
+use log::error;
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::ptr;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
-    UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP,
-    WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, DispatchMessageW, GetMessageW, KillTimer, SetTimer, SetWindowsHookExW,
+    TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN,
+    WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
 };
 
 // Thread-local state for the hook callback (Windows hooks use a global callback)
@@ -34,12 +34,16 @@ struct HookState {
     dispatcher: ActionDispatcher,
     config: Config,
     device_info: Rc<InputDeviceInfo>,
-    /// If true, suppress the key event (we consumed it)
-    suppress: bool,
+    override_timer: Arc<WindowsTimer>,
 }
 
 /// Extra info value set by SendInput to identify our injected events.
 pub(crate) const XREMAP_INJECTED: usize = 0x5852454D; // "XREM" in hex
+
+/// WM_TIMER ID for the override timeout polling timer.
+const TIMER_ID_OVERRIDE: usize = 1;
+/// Polling interval in milliseconds for the override timer.
+const TIMER_POLL_MS: u32 = 1;
 
 /// Install the keyboard hook and run the message loop.
 /// This function blocks until the message loop exits.
@@ -49,11 +53,11 @@ pub fn run_windows_event_loop(
     keypress_delay: Duration,
     throttle_ms: u64,
 ) -> anyhow::Result<()> {
-    let timer = WindowsTimer::new()?;
+    let timer = Arc::new(WindowsTimer::new()?);
     let client = build_client(!no_window_logging);
 
     let handler = EventHandler::new(
-        Box::new(timer),
+        Box::new(timer.clone()),
         &config.default_mode,
         keypress_delay,
         client,
@@ -86,7 +90,7 @@ pub fn run_windows_event_loop(
             dispatcher,
             config,
             device_info,
-            suppress: false,
+            override_timer: timer,
         });
     });
 
@@ -95,6 +99,11 @@ pub fn run_windows_event_loop(
         SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0)?
     };
 
+    // Install a WM_TIMER for polling override timeout (1ms resolution)
+    unsafe {
+        SetTimer(None, TIMER_ID_OVERRIDE, TIMER_POLL_MS, None);
+    }
+
     println!("xremap: Windows keyboard hook installed. Press Ctrl+C to exit.");
 
     // Message loop - required for the hook to receive callbacks
@@ -102,6 +111,7 @@ pub fn run_windows_event_loop(
 
     // Cleanup
     unsafe {
+        KillTimer(None, TIMER_ID_OVERRIDE);
         let _ = UnhookWindowsHookEx(hook);
     }
 
@@ -119,6 +129,21 @@ fn run_message_loop() -> anyhow::Result<()> {
         if ret.0 == 0 || ret.0 == -1 {
             break;
         }
+
+        // Handle timer tick for override timeout
+        if msg.message == WM_TIMER && msg.wParam.0 == TIMER_ID_OVERRIDE {
+            HOOK_STATE.with(|state| {
+                if let Ok(mut guard) = state.try_borrow_mut() {
+                    if let Some(hook_state) = guard.as_mut() {
+                        if hook_state.override_timer.check_expired() {
+                            process_timeout_event(hook_state);
+                        }
+                    }
+                }
+            });
+            continue;
+        }
+
         unsafe {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
@@ -127,14 +152,29 @@ fn run_message_loop() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Process an override timeout event.
+fn process_timeout_event(state: &mut HookState) {
+    let events = vec![Event::OverrideTimeout];
+    match state.handler.on_events(&events, &state.config) {
+        Ok(actions) => {
+            for action in actions {
+                if let Err(e) = state.dispatcher.on_action(action, |_cmd| Ok(false)) {
+                    error!("Error dispatching timeout action: {e:?}");
+                }
+            }
+        }
+        Err(e) => {
+            error!("Error processing timeout: {e:?}");
+        }
+    }
+}
+
 /// The low-level keyboard hook callback.
-/// Called by Windows whenever a key event occurs system-wide.
 unsafe extern "system" fn keyboard_hook_proc(
     code: i32,
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    // HC_ACTION = 0
     if code < 0 {
         return CallNextHookEx(None, code, wparam, lparam);
     }
@@ -146,7 +186,6 @@ unsafe extern "system" fn keyboard_hook_proc(
         return CallNextHookEx(None, code, wparam, lparam);
     }
 
-    // Only process key events
     let msg = wparam.0 as u32;
     if msg != WM_KEYDOWN && msg != WM_KEYUP && msg != WM_SYSKEYDOWN && msg != WM_SYSKEYUP {
         return CallNextHookEx(None, code, wparam, lparam);
@@ -155,21 +194,21 @@ unsafe extern "system" fn keyboard_hook_proc(
     let mut should_suppress = false;
 
     HOOK_STATE.with(|state| {
-        if let Some(hook_state) = state.borrow_mut().as_mut() {
-            // Translate the Windows event to an evdev-compatible event
-            if let Some(hook_event) = hook_state.input.translate_hook_event(
-                kb_struct.vkCode as u16,
-                kb_struct.scanCode as u16,
-                kb_struct.flags.0,
-            ) {
-                // Process through the remapping engine
-                should_suppress = process_key_event(hook_state, &hook_event);
+        if let Ok(mut guard) = state.try_borrow_mut() {
+            if let Some(hook_state) = guard.as_mut() {
+                if let Some(hook_event) = hook_state.input.translate_hook_event(
+                    kb_struct.vkCode as u16,
+                    kb_struct.scanCode as u16,
+                    kb_struct.flags.0,
+                ) {
+                    should_suppress = process_key_event(hook_state, &hook_event);
+                }
             }
         }
+        // If borrow fails (re-entrant call), pass through
     });
 
     if should_suppress {
-        // Return 1 to suppress the original key event
         LRESULT(1)
     } else {
         CallNextHookEx(None, code, wparam, lparam)
@@ -187,27 +226,32 @@ fn process_key_event(state: &mut HookState, hook_event: &KeyboardHookEvent) -> b
     };
 
     let key = crate::key::Key::new(hook_event.code);
-    let event = Event::KeyEvent(
-        state.device_info.clone(),
-        KeyEvent::new(key, key_value),
-    );
+    let event = Event::KeyEvent(state.device_info.clone(), KeyEvent::new(key, key_value));
 
     match state.handler.on_events(&vec![event], &state.config) {
         Ok(actions) => {
-            // If there are actions, we consumed the event
-            let has_actions = !actions.is_empty();
+            if actions.is_empty() {
+                return false;
+            }
 
+            // Check if the output is identical to the input (passthrough).
+            // If so, don't suppress — let the original event through.
+            let is_passthrough = actions.len() == 1
+                && matches!(&actions[0], Action::KeyEvent(ke)
+                    if ke.code() == hook_event.code && ke.value() == hook_event.value);
+
+            if is_passthrough {
+                return false;
+            }
+
+            // Dispatch remapped actions
             for action in actions {
-                if let Err(e) = state.dispatcher.on_action(action, |cmd| {
-                    // Client run callback - not used on Windows currently
-                    Ok(false)
-                }) {
+                if let Err(e) = state.dispatcher.on_action(action, |_cmd| Ok(false)) {
                     error!("Error dispatching action: {e:?}");
                 }
             }
 
-            // Suppress original event when we have remapped actions
-            has_actions
+            true
         }
         Err(e) => {
             error!("Error processing event: {e:?}");

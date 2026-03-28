@@ -1,9 +1,19 @@
 use std::time::Duration;
 
 /// Platform-abstracted timer for one-shot timeout scheduling.
-pub trait PlatformTimer {
+pub trait PlatformTimer: Send + Sync {
     fn set_oneshot(&self, duration: Duration) -> anyhow::Result<()>;
     fn unset(&self) -> anyhow::Result<()>;
+}
+
+// Allow Arc<T> to be used as Box<dyn PlatformTimer>
+impl<T: PlatformTimer> PlatformTimer for std::sync::Arc<T> {
+    fn set_oneshot(&self, duration: Duration) -> anyhow::Result<()> {
+        (**self).set_oneshot(duration)
+    }
+    fn unset(&self) -> anyhow::Result<()> {
+        (**self).unset()
+    }
 }
 
 #[cfg(target_os = "linux")]
