@@ -248,25 +248,52 @@ static VK_TO_EVDEV_TABLE: &[(u16, u16)] = &[
     (VK_F24, 194),        // KEY_F24
 ];
 
-/// Convert a Windows VK code to an evdev scan code.
-/// Uses scan_code hint for disambiguation when needed.
-pub fn vk_to_evdev(vk_code: u16, _scan_code: u16) -> u16 {
-    for &(vk, evdev) in VK_TO_EVDEV_TABLE {
-        if vk == vk_code {
-            return evdev;
-        }
-    }
-    0 // KEY_RESERVED = unmapped
+use std::sync::OnceLock;
+
+/// O(1) lookup arrays, lazily initialized from VK_TO_EVDEV_TABLE.
+struct LookupTables {
+    /// VK code (index) -> evdev code. Size 256, 0 = unmapped.
+    vk_to_evdev: [u16; 256],
+    /// evdev code (index) -> VK code. Size 256, 0 = unmapped.
+    evdev_to_vk: [u16; 256],
 }
 
-/// Convert an evdev scan code to a Windows VK code.
-pub fn evdev_to_vk(evdev_code: u16) -> VIRTUAL_KEY {
-    for &(vk, evdev) in VK_TO_EVDEV_TABLE {
-        if evdev == evdev_code {
-            return VIRTUAL_KEY(vk);
+static LOOKUP: OnceLock<LookupTables> = OnceLock::new();
+
+fn get_lookup() -> &'static LookupTables {
+    LOOKUP.get_or_init(|| {
+        let mut vk_to_evdev = [0u16; 256];
+        let mut evdev_to_vk = [0u16; 256];
+        for &(vk, evdev) in VK_TO_EVDEV_TABLE {
+            if (vk as usize) < 256 {
+                vk_to_evdev[vk as usize] = evdev;
+            }
+            if (evdev as usize) < 256 {
+                evdev_to_vk[evdev as usize] = vk;
+            }
         }
+        LookupTables { vk_to_evdev, evdev_to_vk }
+    })
+}
+
+/// Convert a Windows VK code to an evdev scan code. O(1).
+pub fn vk_to_evdev(vk_code: u16, _scan_code: u16) -> u16 {
+    let tables = get_lookup();
+    if (vk_code as usize) < 256 {
+        tables.vk_to_evdev[vk_code as usize]
+    } else {
+        0
     }
-    VIRTUAL_KEY(0)
+}
+
+/// Convert an evdev scan code to a Windows VK code. O(1).
+pub fn evdev_to_vk(evdev_code: u16) -> VIRTUAL_KEY {
+    let tables = get_lookup();
+    if (evdev_code as usize) < 256 {
+        VIRTUAL_KEY(tables.evdev_to_vk[evdev_code as usize])
+    } else {
+        VIRTUAL_KEY(0)
+    }
 }
 
 /// Extended keys that require KEYEVENTF_EXTENDEDKEY flag.

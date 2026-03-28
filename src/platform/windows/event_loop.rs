@@ -16,11 +16,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
-use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{BOOL, LPARAM, LRESULT, WPARAM};
+use windows::Win32::System::Console::{SetConsoleCtrlHandler, CTRL_C_EVENT, CTRL_CLOSE_EVENT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, KillTimer, SetTimer, SetWindowsHookExW,
-    TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN,
-    WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
+    CallNextHookEx, DispatchMessageW, GetMessageW, KillTimer, PostQuitMessage, SetTimer,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG,
+    WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER,
 };
 
 // Thread-local state for the hook callback (Windows hooks use a global callback)
@@ -93,6 +94,11 @@ pub fn run_windows_event_loop(
             override_timer: timer,
         });
     });
+
+    // Install Ctrl+C handler for graceful shutdown
+    unsafe {
+        let _ = SetConsoleCtrlHandler(Some(console_ctrl_handler), true);
+    }
 
     // Install the low-level keyboard hook
     let hook = unsafe {
@@ -257,5 +263,15 @@ fn process_key_event(state: &mut HookState, hook_event: &KeyboardHookEvent) -> b
             error!("Error processing event: {e:?}");
             false
         }
+    }
+}
+
+/// Console control handler for graceful shutdown on Ctrl+C.
+unsafe extern "system" fn console_ctrl_handler(ctrl_type: u32) -> BOOL {
+    if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_CLOSE_EVENT {
+        PostQuitMessage(0);
+        BOOL(1) // Handled
+    } else {
+        BOOL(0)
     }
 }

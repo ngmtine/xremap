@@ -1,5 +1,5 @@
 use super::{Client, WindowInfo};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{CloseHandle, HWND};
 use windows::Win32::System::ProcessStatus::GetModuleFileNameExW;
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -38,9 +38,9 @@ impl WindowsClient {
                 {
                     let mut name_buf = [0u16; 512];
                     let name_len = GetModuleFileNameExW(process, None, &mut name_buf);
+                    let _ = CloseHandle(process);
                     if name_len > 0 {
                         let full_path = String::from_utf16_lossy(&name_buf[..name_len as usize]);
-                        // Extract just the executable name
                         full_path
                             .rsplit('\\')
                             .next()

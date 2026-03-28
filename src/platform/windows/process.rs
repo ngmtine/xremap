@@ -1,6 +1,10 @@
 use crate::platform::ProcessSpawner;
 use log::{debug, error};
+use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
+
+/// CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS
+const DETACHED_FLAGS: u32 = 0x00000008 | 0x00000200;
 
 pub struct WindowsProcessSpawner;
 
@@ -18,6 +22,7 @@ impl ProcessSpawner for WindowsProcessSpawner {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
+            .creation_flags(DETACHED_FLAGS)
             .spawn()
         {
             Ok(child) => {
